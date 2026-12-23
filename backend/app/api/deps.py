@@ -83,16 +83,18 @@ async def get_current_user(
                 user_email = supabase_user.email.lower().strip()
                 local_user = db.query(User).filter(User.email == user_email).first()
                 if local_user:
-                    # Never let Supabase silently take over a local password-backed account
-                    if (
-                        local_user.password_hash != "SUPABASE_AUTH_USER"
-                        and not settings.ALLOW_SUPABASE_EMAIL_LINKING
-                    ):
-                        raise HTTPException(
-                            status_code=status.HTTP_401_UNAUTHORIZED,
-                            detail="Email is registered as a local account; please sign in with local credentials.",
-                            headers={"WWW-Authenticate": "Bearer"},
-                        )
+                    # Only block Supabase from taking over local ADMIN accounts
+                    # (or unverified emails when linking is disabled).
+                    email_verified = bool(getattr(supabase_user, "email_confirmed_at", None))
+                    is_local_only = local_user.password_hash != "SUPABASE_AUTH_USER"
+                    is_admin_account = local_user.role == UserRole.ADMIN
+                    if is_local_only and not settings.ALLOW_SUPABASE_EMAIL_LINKING:
+                        if is_admin_account or not email_verified:
+                            raise HTTPException(
+                                status_code=status.HTTP_401_UNAUTHORIZED,
+                                detail="Email is registered as a local account; please sign in with local credentials.",
+                                headers={"WWW-Authenticate": "Bearer"},
+                            )
                 else:
                     metadata = supabase_user.user_metadata or {}
                     local_user = User(
