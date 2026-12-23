@@ -98,21 +98,20 @@ class VideoDeepfakeDetector(BaseDetector):
 
         indicators: List[IndicatorResult] = []
 
-        if composite_score >= 60.0:
+        if composite_score > 50.0:
             result = "LIKELY_DEEPFAKE"
-            risk_level = "HIGH" if composite_score >= 80.0 else "MEDIUM"
+            risk_level = "HIGH" if composite_score >= 70.0 else "MEDIUM"
             confidence = round(composite_score, 1)
             authenticity_score = round(100.0 - confidence, 1)
             explanation_summary = (
-                f"Analyzed {len(frame_ai_scores)} sampled keyframes using the ONNX image classifier "
-                f"(median AI probability {frame_ai_probability:.1f}%, peak {peak_ai_probability:.1f}%) "
-                "combined with inter-frame pixel-delta variance."
+                f"AI-Generated: YES — AI score ({confidence:.1f}%) is higher than Real score ({authenticity_score:.1f}%) "
+                f"across {len(frame_ai_scores)} sampled keyframes (median AI probability {frame_ai_probability:.1f}%, peak {peak_ai_probability:.1f}%)."
             )
 
             indicators.append(IndicatorResult(
                 name="Per-Frame ONNX AI Score",
                 category="ai_detection",
-                severity="HIGH",
+                severity="HIGH" if composite_score >= 70.0 else "MEDIUM",
                 confidence=round(frame_ai_probability, 1),
                 description="Median AI-generation probability across sampled video keyframes.",
                 metric_value=f"Median: {frame_ai_probability:.1f}% | Peak: {peak_ai_probability:.1f}%"
@@ -133,21 +132,20 @@ class VideoDeepfakeDetector(BaseDetector):
                 description="Mean frame-to-frame grayscale MSE across sampled frames.",
                 metric_value=f"Avg MSE: {temporal_metrics['avg_temporal_delta']} (Peak at {temporal_metrics['max_delta_timestamp']}s)"
             ))
-        elif composite_score >= 38.0:
+        elif composite_score == 50.0:
             result = "SUSPICIOUS"
             risk_level = "MEDIUM"
-            confidence = round(composite_score, 1)
-            authenticity_score = round(100.0 - confidence, 1)
+            confidence = 50.0
+            authenticity_score = 50.0
             explanation_summary = (
-                "Moderate ONNX frame scores and/or inter-frame pixel deltas were observed. "
-                "This may stem from variable encoding, fast motion, or synthetic manipulation."
+                "Exact 50/50 tie between AI score (50.0%) and Real score (50.0%). Manual review is recommended."
             )
             indicators.append(IndicatorResult(
                 name="Moderate Per-Frame & Delta Signals",
                 category="compression",
                 severity="MEDIUM",
-                confidence=round(confidence, 1),
-                description="Borderline combination of frame AI probabilities and inter-frame MSE.",
+                confidence=50.0,
+                description="Equal AI and real composite scores across sampled frames.",
                 metric_value=f"Median AI: {frame_ai_probability:.1f}% | Avg MSE: {temporal_metrics['avg_temporal_delta']}"
             ))
         else:
@@ -156,8 +154,8 @@ class VideoDeepfakeDetector(BaseDetector):
             authenticity_score = round(100.0 - composite_score, 1)
             confidence = authenticity_score
             explanation_summary = (
-                f"Low per-frame ONNX AI probabilities (median {frame_ai_probability:.1f}%) and stable "
-                "inter-frame luminance deltas across sampled keyframes."
+                f"AI-Generated: NO — Real score ({authenticity_score:.1f}%) is higher than AI score ({round(composite_score, 1):.1f}%) "
+                f"across {len(frame_ai_scores)} sampled keyframes (median AI probability {frame_ai_probability:.1f}%)."
             )
             indicators.append(IndicatorResult(
                 name="Low Per-Frame AI Probability",

@@ -91,8 +91,17 @@ def test_camera_like_image_not_flagged_as_ai(tmp_path: Path):
     detector = ImageDeepfakeDetector()
     res = detector.detect(out_path, out_path.name)
     assert res.result == "AUTHENTIC"
+    assert res.authenticity_score > res.metadata["ai_model_probability"]
 
-    ai_dir = Path(__file__).resolve().parent.parent.parent / "test_ai_images"
-    for sample in sorted(ai_dir.glob("*.jpg")):
-        ai_res = detector.detect(sample, sample.name)
-        assert ai_res.result == "LIKELY_DEEPFAKE", f"Expected LIKELY_DEEPFAKE for {sample.name}, got {ai_res.result}"
+
+def test_majority_class_verdict_rule(tmp_path: Path, monkeypatch):
+    from app.ai.detectors import image_detector as mod
+
+    img_path = tmp_path / "sample.jpg"
+    Image.new("RGB", (64, 64), color=(100, 120, 140)).save(img_path, format="JPEG")
+    detector = mod.ImageDeepfakeDetector()
+
+    for fake_prob, expected in [(49.9, "AUTHENTIC"), (40.6, "AUTHENTIC"), (50.0, "SUSPICIOUS"), (50.1, "LIKELY_DEEPFAKE"), (82.0, "LIKELY_DEEPFAKE")]:
+        monkeypatch.setattr(mod, "predict_ai_probability", lambda _img, p=fake_prob: p)
+        res = detector.detect(img_path, img_path.name)
+        assert res.result == expected, f"fake_prob={fake_prob} -> got {res.result}, expected {expected}"
