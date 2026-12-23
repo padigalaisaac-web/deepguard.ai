@@ -170,36 +170,37 @@ class ImageDeepfakeDetector(BaseDetector):
                 )
             )
 
-        # TIER 2: High AI probability (>= 70%)
-        elif ai_probability >= 70.0:
+        # TIER 2: Likely AI-Generated (>= 55%)
+        elif ai_probability >= 55.0:
             result = "LIKELY_DEEPFAKE"
-            risk_level = "HIGH"
+            risk_level = "HIGH" if ai_probability >= 75.0 else "MEDIUM"
             confidence = round(ai_probability, 1)
             authenticity_score = round(100.0 - ai_probability, 1)
             explanation_summary = (
-                f"The ONNX neural classifier estimates a {ai_probability:.1f}% likelihood that this image "
-                "is AI-generated or synthetically manipulated."
+                f"AI-Generated: YES — The ONNX model estimates a {ai_probability:.1f}% probability "
+                f"this image is AI-generated (Real: {authenticity_score:.1f}%). "
+                "Detection is probabilistic and not absolute proof."
             )
             indicators.append(
                 IndicatorResult(
                     name="Synthetic AI Pattern Detection",
                     category="ai_detection",
-                    severity="HIGH",
+                    severity="HIGH" if ai_probability >= 75.0 else "MEDIUM",
                     confidence=confidence,
-                    description="ONNX neural classifier scored this image strongly in the synthetic/AI-generated class.",
-                    metric_value=f"AI Probability: {ai_probability:.2f}%",
+                    description="ONNX ViT classifier scored this image in the AI-generated/fake class.",
+                    metric_value=f"AI: {ai_probability:.1f}% | Real: {authenticity_score:.1f}%",
                 )
             )
 
-        # TIER 3: Uncertain / Borderline (40% <= ai_probability < 70%)
-        elif ai_probability >= 40.0:
+        # TIER 3: Borderline / Coin-flip band (45% < ai_probability < 55%)
+        elif ai_probability > 45.0:
             result = "SUSPICIOUS"
             risk_level = "MEDIUM"
-            confidence = round(ai_probability, 1)
             authenticity_score = round(100.0 - ai_probability, 1)
+            confidence = round(max(ai_probability, authenticity_score), 1)
             explanation_summary = (
-                f"Inconclusive result ({ai_probability:.1f}% AI probability). Signals fall in the borderline range; "
-                "compression, heavy editing, or mild generative artifacts may be present."
+                f"Borderline result — AI probability is {ai_probability:.1f}% vs Real {authenticity_score:.1f}% "
+                "(close to 50/50). Compression, heavy editing, or mixed cues prevent a confident verdict."
             )
             indicators.append(
                 IndicatorResult(
@@ -207,20 +208,20 @@ class ImageDeepfakeDetector(BaseDetector):
                     category="ai_detection",
                     severity="MEDIUM",
                     confidence=confidence,
-                    description="ONNX classifier score is in the uncertain band between authentic and synthetic distributions.",
-                    metric_value=f"AI Probability: {ai_probability:.2f}%",
+                    description="ONNX classifier score sits in the narrow 45%–55% uncertainty band.",
+                    metric_value=f"AI: {ai_probability:.1f}% | Real: {authenticity_score:.1f}%",
                 )
             )
 
-        # TIER 4: Low AI probability (< 40%)
+        # TIER 4: Likely Real / Authentic (<= 45%)
         else:
             result = "AUTHENTIC"
             risk_level = "LOW"
             authenticity_score = round(100.0 - ai_probability, 1)
             confidence = authenticity_score
             explanation_summary = (
-                f"The ONNX neural classifier estimates {authenticity_score:.1f}% authenticity "
-                f"({ai_probability:.1f}% synthetic probability). Detection is probabilistic and not absolute proof."
+                f"AI-Generated: NO — The ONNX model estimates {authenticity_score:.1f}% likelihood this image "
+                f"is real (AI: {ai_probability:.1f}%). Detection is probabilistic and not absolute proof."
             )
             indicators.append(
                 IndicatorResult(
@@ -228,8 +229,8 @@ class ImageDeepfakeDetector(BaseDetector):
                     category="ai_detection",
                     severity="LOW",
                     confidence=confidence,
-                    description="ONNX neural classifier scored this image in the authentic/real class.",
-                    metric_value=f"Authenticity Score: {authenticity_score:.1f}%",
+                    description="ONNX ViT classifier scored this image in the real/authentic class.",
+                    metric_value=f"Real: {authenticity_score:.1f}% | AI: {ai_probability:.1f}%",
                 )
             )
 

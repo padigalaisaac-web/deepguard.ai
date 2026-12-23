@@ -156,6 +156,21 @@ export const ResultPage: React.FC = () => {
   const isAIGenerated = analysis.result === 'LIKELY_DEEPFAKE';
   const isAuthentic = analysis.result === 'AUTHENTIC';
   const isSuspicious = analysis.result === 'SUSPICIOUS';
+  const mediaLabel =
+    analysis.media_type === 'video' ? 'VIDEO' : analysis.media_type === 'audio' ? 'AUDIO' : 'IMAGE';
+  const rawAiProb =
+    typeof analysis.metadata?.ai_model_probability === 'number'
+      ? analysis.metadata.ai_model_probability
+      : typeof analysis.metadata?.calibrated_ai_probability === 'number'
+      ? analysis.metadata.calibrated_ai_probability
+      : typeof analysis.metadata?.final_ai_probability === 'number'
+      ? analysis.metadata.final_ai_probability
+      : analysis.authenticity_score != null
+      ? Math.max(0, Math.min(100, 100 - analysis.authenticity_score))
+      : isAuthentic
+      ? Math.max(0, 100 - (analysis.confidence || 0))
+      : analysis.confidence || 0;
+  const displayRealProb = Math.max(0, Math.min(100, 100 - rawAiProb));
 
   return (
     <div className="p-6 sm:p-8 max-w-7xl mx-auto space-y-8">
@@ -228,36 +243,41 @@ export const ResultPage: React.FC = () => {
               <div className="text-2xl sm:text-4xl font-black tracking-tight flex flex-wrap items-center gap-3">
                 {isAIGenerated && (
                   <>
-                    <span className="text-rose-400">AI-GENERATED IMAGE:</span>
+                    <span className="text-rose-400">AI-GENERATED {mediaLabel}:</span>
                     <span className="px-3 py-0.5 rounded-xl bg-rose-500 text-slate-950 font-black">
-                      YES (RED ALERT)
+                      YES — LIKELY AI
                     </span>
                   </>
                 )}
                 {isAuthentic && (
                   <>
-                    <span className="text-emerald-400">AI-GENERATED IMAGE:</span>
+                    <span className="text-emerald-400">AI-GENERATED {mediaLabel}:</span>
                     <span className="px-3 py-0.5 rounded-xl bg-emerald-500 text-slate-950 font-black">
-                      NO (REAL / GREEN)
+                      NO — LIKELY REAL
                     </span>
                   </>
                 )}
                 {isSuspicious && (
                   <>
-                    <span className="text-amber-400">AI GENERATION:</span>
+                    <span className="text-amber-400">AI-GENERATED {mediaLabel}:</span>
                     <span className="px-3 py-0.5 rounded-xl bg-amber-500 text-slate-950 font-black">
-                      UNCERTAIN (AMBER)
+                      BORDERLINE (NEAR 50/50)
                     </span>
                   </>
                 )}
               </div>
+              <div className="text-xs sm:text-sm font-mono font-semibold opacity-95">
+                AI Probability: <span className="text-rose-300">{rawAiProb.toFixed(1)}%</span>
+                <span className="mx-2 opacity-50">·</span>
+                Real Probability: <span className="text-emerald-300">{displayRealProb.toFixed(1)}%</span>
+              </div>
               <p className="text-xs sm:text-sm opacity-90 max-w-2xl leading-relaxed">
-                {isAIGenerated &&
-                  'This digital media exhibits synthetic frequency attenuation, diffusion artifacts, or neural blending typical of AI generators (Midjourney, DALL-E, Stable Diffusion, FaceForensics).'}
-                {isAuthentic &&
-                  'This digital media exhibits natural optical photographic characteristics, organic continuous frequency decay, and coherent photographic sensor noise.'}
-                {isSuspicious &&
-                  'Subtle compression or frequency anomalies detected. Evidence is inconclusive between natural re-compression and mild neural filtering.'}
+                {analysis.explanation_summary ||
+                  (isAIGenerated
+                    ? 'The classifier detected patterns strongly associated with AI-generated media.'
+                    : isAuthentic
+                    ? 'The classifier scored this media predominantly as real/authentic.'
+                    : 'Model scores are close to 50/50; manual verification is recommended.')}
               </p>
             </div>
           </div>
@@ -310,8 +330,8 @@ export const ResultPage: React.FC = () => {
                 }`}
               >
                 <span className="text-[10px] text-slate-400 uppercase font-mono block">AI Generated Score</span>
-                <span className={`text-base font-mono font-black ${isAIGenerated ? 'text-rose-400' : 'text-slate-400'}`}>
-                  {isAuthentic ? `${(100 - (analysis.confidence || 0)).toFixed(1)}%` : `${analysis.confidence?.toFixed(1)}%`}
+                <span className={`text-base font-mono font-black ${isAIGenerated ? 'text-rose-400' : 'text-slate-300'}`}>
+                  {rawAiProb.toFixed(1)}%
                 </span>
               </div>
 
@@ -323,8 +343,8 @@ export const ResultPage: React.FC = () => {
                 }`}
               >
                 <span className="text-[10px] text-slate-400 uppercase font-mono block">Authenticity Score</span>
-                <span className={`text-base font-mono font-black ${isAuthentic ? 'text-emerald-400' : 'text-slate-400'}`}>
-                  {analysis.authenticity_score?.toFixed(1) || '0.0'}%
+                <span className={`text-base font-mono font-black ${isAuthentic ? 'text-emerald-400' : 'text-slate-300'}`}>
+                  {displayRealProb.toFixed(1)}%
                 </span>
               </div>
 

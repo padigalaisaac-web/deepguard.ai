@@ -24,7 +24,7 @@ The system features:
 |---|---|
 | **Frontend** | React 19, TypeScript, Vite, Tailwind CSS v4, Lucide React, Recharts, React Router v7, Supabase JS |
 | **Backend** | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0, Uvicorn, Python-Jose (JWT), Bcrypt, Aiofiles |
-| **AI / Forensics** | ONNX Runtime (`onnx-community/ai-image-detect-distilled-ONNX` via Hugging Face Hub), OpenCV Headless, NumPy, SciPy, Pillow, ReportLab, 2D FFT & ELA |
+| **AI / Forensics** | ONNX Runtime (`onnx-community/ai-image-detection-ONNX` via Hugging Face Hub), OpenCV Headless, NumPy, SciPy, Pillow, ReportLab, 2D FFT & ELA |
 | **Database** | SQLite (out-of-the-box zero-setup default) / PostgreSQL (production Docker) |
 | **DevOps / Testing**| Docker, Docker Compose, Nginx, Pytest, Httpx |
 
