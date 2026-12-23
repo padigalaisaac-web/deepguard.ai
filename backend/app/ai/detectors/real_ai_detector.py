@@ -6,11 +6,11 @@ from huggingface_hub import hf_hub_download
 from PIL import Image
 
 
-MODEL_REPO = "onnx-community/ai-image-detection-ONNX"
+MODEL_REPO = "onnx-community/ai-image-detect-distilled-ONNX"
 MODEL_FILE = "onnx/model_quantized.onnx"
-# Confirmed from model config.json: id2label = {"0": "REAL", "1": "FAKE"}
-FAKE_CLASS_INDEX = 1
-REAL_CLASS_INDEX = 0
+# Confirmed from model config.json: id2label = {"0": "fake", "1": "real"}
+FAKE_CLASS_INDEX = 0
+REAL_CLASS_INDEX = 1
 
 
 @lru_cache(maxsize=1)
@@ -86,8 +86,8 @@ def predict_ai_probability(image: Image.Image) -> float:
             "The AI model did not return two classification scores."
         )
 
-    # Confirmed from onnx-community/ai-image-detection-ONNX config.json:
-    # index 0 = REAL, index 1 = FAKE
+    # Confirmed from onnx-community/ai-image-detect-distilled-ONNX config.json:
+    # index 0 = fake, index 1 = real
     fake_probability = float(probabilities[FAKE_CLASS_INDEX] * 100.0)
     real_probability = float(probabilities[REAL_CLASS_INDEX] * 100.0)
 

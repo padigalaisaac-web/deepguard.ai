@@ -150,7 +150,7 @@ export const ReportPage: React.FC = () => {
                 <span className="text-emerald-700">AI-GENERATED: NO — LIKELY REAL</span>
               )}
               {isSuspicious && (
-                <span className="text-amber-700">AI-GENERATED: BORDERLINE (NEAR 50/50)</span>
+                <span className="text-amber-700">AI-GENERATED: BORDERLINE</span>
               )}
             </div>
             <div className="text-xs font-mono font-bold pt-0.5 opacity-90">

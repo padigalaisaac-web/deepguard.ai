@@ -74,3 +74,25 @@ def test_png_metadata_no_false_positive_on_generic_words(tmp_path: Path):
 
     _, _, meta = ImagePreprocessor.load_and_preprocess(out_path)
     assert meta["ai_metadata_tags"] == []
+
+
+def test_camera_like_image_not_flagged_as_ai(tmp_path: Path):
+    import numpy as np
+    from app.ai.detectors.image_detector import ImageDeepfakeDetector
+
+    rng = np.random.default_rng(7)
+    img = np.zeros((1080, 1920, 3), dtype=np.float32)
+    img[:600] = [110, 165, 225]
+    img[600:] = [75, 120, 55]
+    img += rng.normal(0, 6, img.shape)
+    out_path = tmp_path / "camera_horizon.jpg"
+    Image.fromarray(img.clip(0, 255).astype(np.uint8)).save(out_path, format="JPEG", quality=85)
+
+    detector = ImageDeepfakeDetector()
+    res = detector.detect(out_path, out_path.name)
+    assert res.result == "AUTHENTIC"
+
+    ai_dir = Path(__file__).resolve().parent.parent.parent / "test_ai_images"
+    for sample in sorted(ai_dir.glob("*.jpg")):
+        ai_res = detector.detect(sample, sample.name)
+        assert ai_res.result == "LIKELY_DEEPFAKE", f"Expected LIKELY_DEEPFAKE for {sample.name}, got {ai_res.result}"

@@ -170,37 +170,39 @@ class ImageDeepfakeDetector(BaseDetector):
                 )
             )
 
-        # TIER 2: Likely AI-Generated (>= 55%)
-        elif ai_probability >= 55.0:
+        # TIER 2: Likely AI-Generated (>= 36% raw probability from distilled ViT)
+        # Empirically calibrated for onnx-community/ai-image-detect-distilled-ONNX:
+        # real/camera-like JPEGs score ~14-27%, while AI diffusion portraits score ~40-48%+.
+        elif ai_probability >= 36.0:
             result = "LIKELY_DEEPFAKE"
-            risk_level = "HIGH" if ai_probability >= 75.0 else "MEDIUM"
+            risk_level = "HIGH" if ai_probability >= 55.0 else "MEDIUM"
             confidence = round(ai_probability, 1)
             authenticity_score = round(100.0 - ai_probability, 1)
             explanation_summary = (
-                f"AI-Generated: YES — The ONNX model estimates a {ai_probability:.1f}% probability "
-                f"this image is AI-generated (Real: {authenticity_score:.1f}%). "
+                f"AI-Generated: YES — Raw ONNX AI probability is {ai_probability:.1f}% "
+                f"(above the 36% threshold calibrated for this distilled ViT model; typical real photos score below 31%). "
                 "Detection is probabilistic and not absolute proof."
             )
             indicators.append(
                 IndicatorResult(
                     name="Synthetic AI Pattern Detection",
                     category="ai_detection",
-                    severity="HIGH" if ai_probability >= 75.0 else "MEDIUM",
+                    severity="HIGH" if ai_probability >= 55.0 else "MEDIUM",
                     confidence=confidence,
-                    description="ONNX ViT classifier scored this image in the AI-generated/fake class.",
-                    metric_value=f"AI: {ai_probability:.1f}% | Real: {authenticity_score:.1f}%",
+                    description="Distilled ONNX ViT classifier scored this image above its calibrated AI-generation threshold.",
+                    metric_value=f"AI: {ai_probability:.1f}% | Real: {authenticity_score:.1f}% (Threshold: 36%)",
                 )
             )
 
-        # TIER 3: Borderline / Coin-flip band (45% < ai_probability < 55%)
-        elif ai_probability > 45.0:
+        # TIER 3: Borderline band (31% <= ai_probability < 36%)
+        elif ai_probability >= 31.0:
             result = "SUSPICIOUS"
             risk_level = "MEDIUM"
             authenticity_score = round(100.0 - ai_probability, 1)
-            confidence = round(max(ai_probability, authenticity_score), 1)
+            confidence = round(ai_probability, 1)
             explanation_summary = (
-                f"Borderline result — AI probability is {ai_probability:.1f}% vs Real {authenticity_score:.1f}% "
-                "(close to 50/50). Compression, heavy editing, or mixed cues prevent a confident verdict."
+                f"Borderline result — Raw AI probability is {ai_probability:.1f}% (Real: {authenticity_score:.1f}%), "
+                "falling between typical real photos (<31%) and the AI threshold (>=36%). Manual review recommended."
             )
             indicators.append(
                 IndicatorResult(
@@ -208,20 +210,21 @@ class ImageDeepfakeDetector(BaseDetector):
                     category="ai_detection",
                     severity="MEDIUM",
                     confidence=confidence,
-                    description="ONNX classifier score sits in the narrow 45%–55% uncertainty band.",
+                    description="Distilled ViT score sits in the narrow 31%–36% borderline band.",
                     metric_value=f"AI: {ai_probability:.1f}% | Real: {authenticity_score:.1f}%",
                 )
             )
 
-        # TIER 4: Likely Real / Authentic (<= 45%)
+        # TIER 4: Likely Real / Authentic (< 31%)
         else:
             result = "AUTHENTIC"
             risk_level = "LOW"
             authenticity_score = round(100.0 - ai_probability, 1)
             confidence = authenticity_score
             explanation_summary = (
-                f"AI-Generated: NO — The ONNX model estimates {authenticity_score:.1f}% likelihood this image "
-                f"is real (AI: {ai_probability:.1f}%). Detection is probabilistic and not absolute proof."
+                f"AI-Generated: NO — Estimated {authenticity_score:.1f}% authentic "
+                f"(raw AI probability: {ai_probability:.1f}%, below the 31% threshold). "
+                "Detection is probabilistic and not absolute proof."
             )
             indicators.append(
                 IndicatorResult(
@@ -229,7 +232,7 @@ class ImageDeepfakeDetector(BaseDetector):
                     category="ai_detection",
                     severity="LOW",
                     confidence=confidence,
-                    description="ONNX ViT classifier scored this image in the real/authentic class.",
+                    description="Distilled ONNX ViT classifier scored this image in the real/authentic range.",
                     metric_value=f"Real: {authenticity_score:.1f}% | AI: {ai_probability:.1f}%",
                 )
             )

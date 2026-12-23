@@ -261,7 +261,7 @@ export const ResultPage: React.FC = () => {
                   <>
                     <span className="text-amber-400">AI-GENERATED {mediaLabel}:</span>
                     <span className="px-3 py-0.5 rounded-xl bg-amber-500 text-slate-950 font-black">
-                      BORDERLINE (NEAR 50/50)
+                      BORDERLINE
                     </span>
                   </>
                 )}
