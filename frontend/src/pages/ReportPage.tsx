@@ -144,14 +144,35 @@ export const ReportPage: React.FC = () => {
             </span>
             <div className="text-2xl sm:text-3xl font-black tracking-tight flex items-center gap-2">
               {isDeepfake && (
-                <span className="text-rose-700">AI-GENERATED / DEEPFAKE: YES (RED)</span>
+                <span className="text-rose-700">AI-GENERATED: YES — LIKELY AI</span>
               )}
               {!isDeepfake && !isSuspicious && (
-                <span className="text-emerald-700">AUTHENTIC / REAL: NO AI DETECTED (GREEN)</span>
+                <span className="text-emerald-700">AI-GENERATED: NO — LIKELY REAL</span>
               )}
               {isSuspicious && (
-                <span className="text-amber-700">SUSPICIOUS / UNCERTAIN EVIDENCE</span>
+                <span className="text-amber-700">AI-GENERATED: BORDERLINE (NEAR 50/50)</span>
               )}
+            </div>
+            <div className="text-xs font-mono font-bold pt-0.5 opacity-90">
+              AI Probability:{' '}
+              {typeof analysis.metadata?.ai_model_probability === 'number'
+                ? analysis.metadata.ai_model_probability.toFixed(1)
+                : typeof analysis.metadata?.calibrated_ai_probability === 'number'
+                ? analysis.metadata.calibrated_ai_probability.toFixed(1)
+                : typeof analysis.metadata?.final_ai_probability === 'number'
+                ? analysis.metadata.final_ai_probability.toFixed(1)
+                : analysis.authenticity_score != null
+                ? Math.max(0, Math.min(100, 100 - analysis.authenticity_score)).toFixed(1)
+                : isDeepfake
+                ? (analysis.confidence || 0).toFixed(1)
+                : Math.max(0, 100 - (analysis.confidence || 0)).toFixed(1)}
+              % · Real Probability:{' '}
+              {analysis.authenticity_score != null
+                ? analysis.authenticity_score.toFixed(1)
+                : isDeepfake
+                ? Math.max(0, 100 - (analysis.confidence || 0)).toFixed(1)
+                : (analysis.confidence || 0).toFixed(1)}
+              %
             </div>
             <p className="text-xs max-w-md pt-1 leading-relaxed opacity-90">
               {analysis.explanation_summary}
