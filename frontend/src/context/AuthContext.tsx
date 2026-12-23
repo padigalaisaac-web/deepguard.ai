@@ -19,7 +19,6 @@ type User = {
 
 type ProfileUpdates = {
   name?: string;
-  role?: string;
   password?: string;
 };
 
@@ -61,7 +60,7 @@ function formatUser(supabaseUser: any): User | null {
       supabaseUser.user_metadata?.name ||
       supabaseUser.email?.split('@')[0] ||
       'User',
-    role: supabaseUser.user_metadata?.role || 'user',
+    role: 'user',
     created_at: supabaseUser.created_at || '',
   };
 }

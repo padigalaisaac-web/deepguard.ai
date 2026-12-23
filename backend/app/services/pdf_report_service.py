@@ -2,6 +2,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+from xml.sax.saxutils import escape as xml_escape
 from reportlab.lib.pagesizes import letter
 from reportlab.lib import colors
 from reportlab.platypus import (
@@ -24,7 +25,7 @@ class PDFReportService:
             output_dir = settings.REPORTS_DIR
             
         os.makedirs(output_dir, exist_ok=True)
-        pdf_path = output_dir / f"DeepGuard_Forensic_Report_{analysis.id[:8]}.pdf"
+        pdf_path = output_dir / f"DeepGuard_Forensic_Report_{analysis.id}.pdf"
         
         doc = SimpleDocTemplate(
             str(pdf_path),
@@ -138,17 +139,18 @@ class PDFReportService:
         elements.append(HRFlowable(width="100%", thickness=1.5, color=color_secondary, spaceBefore=4, spaceAfter=12))
         
         # 2. Executive Verdict Banner Box
-        verdict_str = str(analysis.result.value if hasattr(analysis.result, 'value') else analysis.result).replace("_", " ")
-        risk_str = str(analysis.risk_level.value if hasattr(analysis.risk_level, 'value') else analysis.risk_level or "N/A")
-        conf_val = f"{analysis.confidence:.1f}%" if analysis.confidence else "N/A"
-        auth_val = f"{analysis.authenticity_score:.1f}%" if analysis.authenticity_score else "N/A"
+        verdict_str = xml_escape(str(analysis.result.value if hasattr(analysis.result, 'value') else analysis.result).replace("_", " "))
+        risk_str = xml_escape(str(analysis.risk_level.value if hasattr(analysis.risk_level, 'value') else analysis.risk_level or "N/A"))
+        conf_val = f"{analysis.confidence:.1f}%" if analysis.confidence is not None else "N/A"
+        auth_val = f"{analysis.authenticity_score:.1f}%" if analysis.authenticity_score is not None else "N/A"
+        summary_safe = xml_escape(analysis.explanation_summary or 'Standard automated analysis completed.')
         
         verdict_cell = [
             Paragraph(f"<font size='10' color='#64748b'><b>EXECUTIVE FORENSIC VERDICT</b></font>", style_subtitle),
             Spacer(1, 4),
             Paragraph(f"<font size='18' color='{verdict_text_color.hexval()}'><b>{verdict_str}</b></font>", style_title),
             Spacer(1, 4),
-            Paragraph(f"<b>Summary:</b> {analysis.explanation_summary or 'Standard automated analysis completed.'}", style_body)
+            Paragraph(f"<b>Summary:</b> {summary_safe}", style_body)
         ]
         
         metrics_cell = [
@@ -180,9 +182,9 @@ class PDFReportService:
         meta_rows = [
             [
                 Paragraph("<b>Original Filename:</b>", style_body_bold),
-                Paragraph(analysis.original_filename, style_body),
+                Paragraph(xml_escape(analysis.original_filename or "media_upload"), style_body),
                 Paragraph("<b>Media Type:</b>", style_body_bold),
-                Paragraph(media_type_str, style_body),
+                Paragraph(xml_escape(media_type_str), style_body),
             ],
             [
                 Paragraph("<b>File Size:</b>", style_body_bold),
@@ -192,9 +194,9 @@ class PDFReportService:
             ],
             [
                 Paragraph("<b>SHA-256 Hash:</b>", style_body_bold),
-                Paragraph(f"<font name='Courier' size='7'>{analysis.file_hash}</font>", style_body),
+                Paragraph(f"<font name='Courier' size='7'>{xml_escape(analysis.file_hash or '')}</font>", style_body),
                 Paragraph("<b>Detection Model:</b>", style_body_bold),
-                Paragraph(f"{analysis.model_name or 'DeepGuard'} ({analysis.model_version or '1.0'})", style_body),
+                Paragraph(f"{xml_escape(analysis.model_name or 'DeepGuard')} ({xml_escape(analysis.model_version or '1.0')})", style_body),
             ]
         ]
         t_meta = Table(meta_rows, colWidths=[110, 160, 110, 160])
@@ -221,12 +223,13 @@ class PDFReportService:
         ind_data = [ind_headers]
         
         for ind in analysis.indicators:
+            metric_suffix = f" <i>({xml_escape(ind.metric_value)})</i>" if ind.metric_value else ""
             ind_data.append([
-                Paragraph(ind.name, style_body_bold),
-                Paragraph((ind.category or "general").capitalize(), style_body),
-                Paragraph(f"<b>{ind.severity}</b>", style_body),
+                Paragraph(xml_escape(ind.name or ""), style_body_bold),
+                Paragraph(xml_escape((ind.category or "general").capitalize()), style_body),
+                Paragraph(f"<b>{xml_escape(ind.severity or '')}</b>", style_body),
                 Paragraph(f"{ind.confidence:.1f}%", style_body),
-                Paragraph(f"{ind.description} {f'<i>({ind.metric_value})</i>' if ind.metric_value else ''}", style_body)
+                Paragraph(f"{xml_escape(ind.description or '')}{metric_suffix}", style_body)
             ])
             
         if len(ind_data) == 1:
@@ -262,11 +265,11 @@ class PDFReportService:
             frame_data = [frame_headers]
             for fr in analysis.frames[:8]:  # Show top 8 key segments
                 frame_data.append([
-                    Paragraph(fr.timestamp_str or f"{fr.timestamp:.2f}s", style_body_bold),
-                    Paragraph(str(fr.frame_number or "—"), style_body),
+                    Paragraph(xml_escape(fr.timestamp_str or f"{fr.timestamp:.2f}s"), style_body_bold),
+                    Paragraph(xml_escape(str(fr.frame_number if fr.frame_number is not None else "—")), style_body),
                     Paragraph(f"{fr.score:.1f}%", style_body),
-                    Paragraph(f"<b>{fr.severity or 'MEDIUM'}</b>", style_body),
-                    Paragraph(fr.anomaly_label or "Observed pixel variance", style_body)
+                    Paragraph(f"<b>{xml_escape(fr.severity or 'MEDIUM')}</b>", style_body),
+                    Paragraph(xml_escape(fr.anomaly_label or "Observed pixel variance"), style_body)
                 ])
             t_frames = Table(frame_data, colWidths=[100, 45, 75, 55, 265])
             t_frames.setStyle(TableStyle([
@@ -293,9 +296,9 @@ class PDFReportService:
             ),
             Spacer(1, 6),
             Paragraph(
-                f"<b>Model Mode:</b> {str(analysis.model_mode).upper()} | "
-                f"<b>Engine:</b> {analysis.model_name or 'DeepGuard AI'} ({analysis.model_version or '1.0'}) | "
-                f"<b>Certificate Authenticity Hash:</b> SHA256:{analysis.file_hash[:16]}... | "
+                f"<b>Model Mode:</b> {xml_escape(str(analysis.model_mode).upper())} | "
+                f"<b>Engine:</b> {xml_escape(analysis.model_name or 'DeepGuard AI')} ({xml_escape(analysis.model_version or '1.0')}) | "
+                f"<b>Certificate Authenticity Hash:</b> SHA256:{xml_escape((analysis.file_hash or '')[:16])}... | "
                 f"<b>DeepGuard AI Verification Protocol 2026</b>",
                 ParagraphStyle('Footer', parent=style_disclaimer, fontSize=6.5, leading=8.5, textColor=colors.HexColor("#94a3b8"))
             )

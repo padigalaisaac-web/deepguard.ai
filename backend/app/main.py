@@ -2,7 +2,6 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
@@ -45,18 +44,10 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "https://deepguard-ai-isaac.onrender.com",
-        "https://deepguard-frontend-slrj.onrender.com",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
-    allow_origin_regex=r"^https://.*\.onrender\.com$|^https://.*\.vercel\.app$",
+    allow_origins=settings.effective_cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
 )
 
 app.add_middleware(SecurityAndRateLimitMiddleware)
@@ -65,13 +56,6 @@ app.include_router(
     api_router,
     prefix=settings.API_V1_STR,
 )
-
-if settings.UPLOAD_DIR.exists():
-    app.mount(
-        "/uploads",
-        StaticFiles(directory=str(settings.UPLOAD_DIR)),
-        name="uploads",
-    )
 
 
 @app.get("/")

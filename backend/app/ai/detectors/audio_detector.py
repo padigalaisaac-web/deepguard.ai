@@ -12,71 +12,101 @@ from app.ai.explainability.audio_explainability import AudioExplainability
 class AudioDeepfakeDetector(BaseDetector):
     def __init__(self):
         super().__init__(
-            model_name="DeepGuard Acoustic Spectral Forensic Engine",
-            model_version="v1.8.2-vocoder-spectral",
-            mode="prototype" if settings.DEMO_MODE else "production"
+            model_name="DeepGuard Acoustic Spectral Analyzer",
+            model_version="v2.0.0-spectral-heuristic",
+            mode="heuristic"
         )
 
     def detect(self, file_path: Path, original_filename: str) -> DetectionOutput:
         start_time = time.time()
-        
+
         # 1. Preprocess & Load Signal
         signal, sample_rate, metadata = AudioPreprocessor.load_audio_signal(file_path)
-        
-        # 2. Extract Spectral Features
-        spectral_metrics = AudioFeatureExtractor.extract_spectral_features(signal, sample_rate)
-        
-        # 3. Deterministic scoring
+
+        # File integrity hash (for evidence chain only — never used for scoring)
+        sha256 = hashlib.sha256()
         with open(file_path, "rb") as f:
-            file_hash = hashlib.sha256(f.read()).hexdigest()
-            
-        hash_val = int(file_hash[:8], 16) % 1000 / 1000.0
-        
-        flatness_factor = min(1.0, max(0.0, spectral_metrics["spectral_flatness"] * 3.0))
-        zcr_factor = min(1.0, max(0.0, spectral_metrics["zero_crossing_rate"] * 10.0))
-        
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                sha256.update(chunk)
+        file_hash = sha256.hexdigest()
+
+        # If audio could not be decoded (e.g., compressed format without ffmpeg), report honestly
+        if not metadata.get("audio_decoded") or len(signal) == 0 or sample_rate <= 0:
+            processing_time = round(time.time() - start_time, 2)
+            reason = metadata.get("decode_error") or "Unsupported or empty audio stream."
+            return DetectionOutput(
+                result="SUSPICIOUS",
+                confidence=50.0,
+                authenticity_score=50.0,
+                risk_level="MEDIUM",
+                model_name=self.model_name,
+                model_version=self.model_version,
+                model_mode=self.mode,
+                processing_time=processing_time,
+                explanation_summary=(
+                    f"Inconclusive audio analysis: {reason} "
+                    "Upload an uncompressed WAV file or install ffmpeg for full spectral inspection."
+                ),
+                indicators=[
+                    IndicatorResult(
+                        name="Audio Decoding Unavailable",
+                        category="preprocessing",
+                        severity="MEDIUM",
+                        confidence=50.0,
+                        description=reason,
+                        metric_value=f"Format: {metadata.get('format', 'UNKNOWN')}",
+                    )
+                ],
+                frames=[],
+                metadata={
+                    **metadata,
+                    "file_sha256": file_hash,
+                    "original_filename": original_filename,
+                },
+                heatmap_path=None,
+            )
+
+        # 2. Extract Spectral Features (signal-only heuristic; no neural audio model is loaded)
+        spectral_metrics = AudioFeatureExtractor.extract_spectral_features(signal, sample_rate)
+
+        flatness_factor = min(1.0, max(0.0, spectral_metrics["spectral_flatness"] * 2.5))
+        zcr_factor = min(1.0, max(0.0, spectral_metrics["zero_crossing_rate"] * 8.0))
+        energy_var_factor = min(1.0, max(0.0, 1.0 - spectral_metrics["subband_energy_variance"] * 20.0))
+
+        # Pure signal heuristic (0..100). Never uses file hash or random values.
         composite_score = (
-            0.40 * (hash_val * 100.0) +
-            0.35 * (flatness_factor * 100.0) +
-            0.25 * (zcr_factor * 100.0)
+            0.50 * (flatness_factor * 100.0) +
+            0.30 * (zcr_factor * 100.0) +
+            0.20 * (energy_var_factor * 100.0)
         )
-        composite_score = max(5.0, min(97.5, composite_score))
-        
+        composite_score = max(5.0, min(90.0, composite_score))
+
         indicators: List[IndicatorResult] = []
-        
-        if composite_score >= 60.0:
-            result = "LIKELY_DEEPFAKE"
-            risk_level = "HIGH" if composite_score >= 80.0 else "MEDIUM"
+
+        if composite_score >= 65.0:
+            result = "SUSPICIOUS"
+            risk_level = "MEDIUM"
             confidence = round(composite_score, 1)
             authenticity_score = round(100.0 - confidence, 1)
             explanation_summary = (
-                "Acoustic analysis revealed synthetic neural vocoder signatures, unnatural spectral envelope flatness, "
-                "and robotic pitch period phase discontinuities characteristic of voice cloning models."
+                "Heuristic spectral screening detected elevated spectral flatness and zero-crossing characteristics. "
+                "Because no neural voice-clone model is enabled, treat this result as an inconclusive signal requiring review."
             )
-            
             indicators.append(IndicatorResult(
-                name="Neural Vocoder Synthesis Artifact",
+                name="Elevated Spectral Flatness (Heuristic)",
                 category="spectral",
-                severity="HIGH",
-                confidence=round(min(97.0, confidence + 2.0), 1),
-                description="Frequency spectrum exhibits characteristic artificial harmonic cutoffs above 8kHz.",
+                severity="MEDIUM",
+                confidence=confidence,
+                description="Higher spectral flatness can indicate synthetic vocoding, noise reduction, or heavy compression.",
                 metric_value=f"Spectral Flatness: {spectral_metrics['spectral_flatness']}"
             ))
             indicators.append(IndicatorResult(
-                name="Acoustic Phase Discontinuity",
+                name="Zero-Crossing Rate Profile",
                 category="phase",
                 severity="MEDIUM",
-                confidence=round(min(92.0, confidence - 4.0), 1),
-                description="Unnatural rapid phase transitions between phonetic sub-bands.",
+                confidence=round(min(85.0, confidence), 1),
+                description="Zero-crossing rate measured across the decoded PCM waveform.",
                 metric_value=f"ZCR: {spectral_metrics['zero_crossing_rate']}"
-            ))
-            indicators.append(IndicatorResult(
-                name="Atypical Formant Modulation",
-                category="prosody",
-                severity="MEDIUM",
-                confidence=round(min(89.0, confidence - 7.0), 1),
-                description="Inconsistent vocal tract resonances detected in speech segments.",
-                metric_value=f"Centroid: {spectral_metrics['spectral_centroid']} Hz"
             ))
         elif composite_score >= 40.0:
             result = "SUSPICIOUS"
@@ -84,15 +114,15 @@ class AudioDeepfakeDetector(BaseDetector):
             confidence = round(composite_score, 1)
             authenticity_score = round(100.0 - confidence, 1)
             explanation_summary = (
-                "Acoustic features display mild phase and spectral irregularities that could stem from "
-                "heavy noise-reduction filters, lossy transcoding, or partial voice cloning."
+                "Acoustic spectral features fall in a moderate/inconclusive range. This heuristic check cannot "
+                "distinguish lossy compression or filtering from synthetic speech."
             )
             indicators.append(IndicatorResult(
-                name="High-Frequency Lossy Compression Profile",
+                name="Moderate Spectral Variance (Heuristic)",
                 category="spectral",
                 severity="MEDIUM",
-                confidence=round(confidence, 1),
-                description="Band-limited harmonics consistent with aggressive audio compression codecs.",
+                confidence=confidence,
+                description="Spectral metrics are consistent with either compressed real audio or filtered/synthetic speech.",
                 metric_value=f"Flatness: {spectral_metrics['spectral_flatness']}"
             ))
         else:
@@ -101,38 +131,31 @@ class AudioDeepfakeDetector(BaseDetector):
             authenticity_score = round(100.0 - composite_score, 1)
             confidence = authenticity_score
             explanation_summary = (
-                "Vocal prosody, organic harmonic dispersion, and natural acoustic breath variations "
-                "indicate an authentic biological recording."
+                "Heuristic spectral screening found low flatness and natural energy variation. "
+                "Note: no neural audio deepfake model is loaded, so this is a preliminary screening only."
             )
             indicators.append(IndicatorResult(
-                name="Organic Biological Formant Harmonics",
+                name="Natural Spectral Envelope (Heuristic)",
                 category="spectral",
                 severity="LOW",
-                confidence=round(confidence, 1),
-                description="Rich harmonic distribution matching natural human vocal tract physics.",
+                confidence=confidence,
+                description="Spectral flatness and energy variance fall within typical natural speech bounds.",
                 metric_value=f"Centroid: {spectral_metrics['spectral_centroid']} Hz"
             ))
-            indicators.append(IndicatorResult(
-                name="Natural Ambient Micro-Acoustics",
-                category="ambient",
-                severity="LOW",
-                confidence=round(confidence - 4.0, 1),
-                description="Coherent room reverberation without synthetic gating artifacts.",
-                metric_value="Natural Room Reflection"
-            ))
-            
-        # 4. Generate Suspicious Audio Segments
+
+        # 3. Generate Audio Segments
         audio_segments = AudioExplainability.generate_audio_segments(
             spectral_metrics["segment_scores"], confidence
         )
 
         processing_time = round(time.time() - start_time, 2)
-        
+
         all_metadata = {
             **metadata,
             **spectral_metrics,
             "file_sha256": file_hash,
-            "original_filename": original_filename
+            "original_filename": original_filename,
+            "detector_note": "Signal-only heuristic spectral check (no neural audio deepfake model loaded).",
         }
 
         return DetectionOutput(

@@ -20,16 +20,22 @@ class ImagePreprocessor:
         
         ai_tags: List[str] = []
         
-        # Check PNG text chunks / info for AI generative parameters
+        # Check PNG text chunks / info for explicit AI generative signatures
+        explicit_ai_keys = {"parameters", "workflow", "negative prompt", "sd-metadata"}
+        explicit_ai_tools = (
+            "stablediffusion", "stable diffusion", "midjourney", "civitai",
+            "comfyui", "novelai", "dall-e", "dalle", "invokeai", "fooocus", "firefly"
+        )
+        explicit_ai_markers = ("negative prompt:", "cfg scale:", "sampler:", "denoising strength:")
         if hasattr(img, "info") and isinstance(img.info, dict):
             for k, v in img.info.items():
-                k_lower = str(k).lower()
+                k_lower = str(k).lower().strip()
                 v_str = str(v).lower()
-                if any(ai_term in k_lower or ai_term in v_str for ai_term in [
-                    "prompt", "parameters", "workflow", "stablediffusion", "stable diffusion",
-                    "midjourney", "civitai", "comfyui", "novelai", "dall-e", "dalle",
-                    "flux", "generation", "negative prompt", "steps:", "sampler:", "cfg scale:", "seed:"
-                ]):
+                is_known_key = k_lower in explicit_ai_keys
+                is_prompt_json = k_lower == "prompt" and ("class_type" in v_str or "inputs" in v_str)
+                has_tool = any(tool in k_lower or tool in v_str for tool in explicit_ai_tools)
+                has_marker = any(marker in v_str for marker in explicit_ai_markers)
+                if is_known_key or is_prompt_json or has_tool or has_marker:
                     ai_tags.append(f"{k}: {v_str[:80]}")
 
         # Extract metadata & EXIF

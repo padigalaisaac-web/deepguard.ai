@@ -1,6 +1,7 @@
 import os
+import secrets
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -25,7 +26,7 @@ class Settings(BaseSettings):
     # All API routes are registered under /api.
     API_V1_STR: str = "/api"
 
-    SECRET_KEY: str = "change-this-secret-key-in-production"
+    SECRET_KEY: str = ""
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7
 
@@ -35,6 +36,10 @@ class Settings(BaseSettings):
     # Supabase
     SUPABASE_URL: str = ""
     SUPABASE_ANON_KEY: str = ""
+    ALLOW_SUPABASE_EMAIL_LINKING: bool = False
+
+    # Reverse proxy handling (enable only when deployed behind a trusted proxy like Render/Nginx)
+    TRUST_PROXY_HEADERS: bool = False
 
     # Storage
     UPLOAD_DIR: Path = UPLOAD_DIR
@@ -81,10 +86,22 @@ class Settings(BaseSettings):
         "https://deepguard-frontend-slrj.onrender.com",
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
     ]
+    CORS_ORIGINS: Optional[List[str]] = None
+
+    @property
+    def effective_cors_origins(self) -> List[str]:
+        origins = self.CORS_ORIGINS if self.CORS_ORIGINS else self.BACKEND_CORS_ORIGINS
+        return [o for o in origins if o != "*"]
 
 
 settings = Settings()
+
+if not settings.SECRET_KEY or settings.SECRET_KEY == "change-this-secret-key-in-production":
+    print("WARNING: SECRET_KEY is not set; generating an ephemeral secret key for this process.")
+    settings.SECRET_KEY = secrets.token_urlsafe(32)
 
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 os.makedirs(settings.REPORTS_DIR, exist_ok=True)

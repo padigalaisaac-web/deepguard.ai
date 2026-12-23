@@ -22,9 +22,9 @@ The system features:
 
 | Layer | Technologies |
 |---|---|
-| **Frontend** | React 19, TypeScript, Vite, Tailwind CSS v4, Lucide React, Recharts, React Router v6, Canvas Confetti |
+| **Frontend** | React 19, TypeScript, Vite, Tailwind CSS v4, Lucide React, Recharts, React Router v7, Supabase JS |
 | **Backend** | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0, Uvicorn, Python-Jose (JWT), Bcrypt, Aiofiles |
-| **AI / Forensics** | OpenCV Headless, NumPy, SciPy, Pillow, ReportLab, Spectral Envelope & 2D FFT Analysis |
+| **AI / Forensics** | ONNX Runtime (`onnx-community/ai-image-detect-distilled-ONNX` via Hugging Face Hub), OpenCV Headless, NumPy, SciPy, Pillow, ReportLab, 2D FFT & ELA |
 | **Database** | SQLite (out-of-the-box zero-setup default) / PostgreSQL (production Docker) |
 | **DevOps / Testing**| Docker, Docker Compose, Nginx, Pytest, Httpx |
 
@@ -150,7 +150,7 @@ docker-compose up --build
 - `POST /api/auth/login`: Authenticate with email/password and receive JWT.
 - `GET /api/auth/me`: Retrieve current user profile.
 - `PATCH /api/auth/profile`: Update analyst name or password.
-- `POST /api/auth/logout`: Revoke active session.
+- `POST /api/auth/logout`: Stateless logout confirmation (client discards token).
 
 ### Media Analysis (`/api/analysis`)
 - `POST /api/analysis/upload`: Secure multipart upload with SHA-256 cryptographic verification.
@@ -159,8 +159,8 @@ docker-compose up --build
 - `GET /api/analysis`: List analyses with search, filters (media_type, result), sorting, and pagination.
 - `DELETE /api/analysis/{id}`: Purge analysis record and evidence media from server.
 - `GET /api/analysis/{id}/report`: Download formal certified PDF forensic certificate.
-- `GET /api/analysis/heatmaps/{filename}`: Retrieve generated explainability heatmap.
-- `GET /api/analysis/media/{filename}`: Stream ingested evidence for playback.
+- `GET /api/analysis/heatmaps/{filename}`: Retrieve generated explainability heatmap (authenticated, owner/admin only).
+- `GET /api/analysis/media/{filename}`: Stream ingested evidence for playback (authenticated, owner/admin only).
 
 ### Dashboard & Telemetry (`/api/dashboard`)
 - `GET /api/dashboard/stats`: Aggregate detection statistics and confidence averages.

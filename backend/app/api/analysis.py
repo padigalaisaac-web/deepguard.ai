@@ -206,23 +206,48 @@ def download_pdf_report(
         media_type="application/pdf"
     )
 
+def _resolve_safe_child(base_dir: Path, filename: str) -> Path:
+    if not filename or "/" in filename or "\\" in filename or ".." in filename or "\x00" in filename:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid filename.")
+    base_resolved = base_dir.resolve()
+    target = (base_resolved / filename).resolve()
+    if not target.is_relative_to(base_resolved) or not target.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found.")
+    return target
+
+
 @router.get("/heatmaps/{filename}")
-def get_heatmap_file(filename: str):
-    file_path = settings.HEATMAPS_DIR / filename
-    if not file_path.exists():
+def get_heatmap_file(
+    filename: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.models.user import UserRole
+    file_path = _resolve_safe_child(settings.HEATMAPS_DIR, filename)
+    heatmap_ref = f"/api/analysis/heatmaps/{filename}"
+    analysis = db.query(Analysis).filter(Analysis.heatmap_path == heatmap_ref).first()
+    if not analysis or (current_user.role != UserRole.ADMIN and analysis.user_id != current_user.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Heatmap image not found.")
     return FileResponse(str(file_path), media_type="image/png")
 
 @router.get("/media/{filename}")
-def get_media_preview(filename: str):
-    file_path = settings.UPLOAD_DIR / filename
-    if not file_path.exists():
+def get_media_preview(
+    filename: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from app.models.user import UserRole
+    file_path = _resolve_safe_child(settings.UPLOAD_DIR, filename)
+    analysis = db.query(Analysis).filter(Analysis.filename == filename).first()
+    if not analysis or (current_user.role != UserRole.ADMIN and analysis.user_id != current_user.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media file not found.")
-    # Content type guess
+    # Content type guess strictly from allowlisted extensions
     ext = file_path.suffix.lower()
     media_map = {
         ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
-        ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
+        ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".avi": "video/x-msvideo",
         ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".flac": "audio/flac"
     }
-    return FileResponse(str(file_path), media_type=media_map.get(ext, "application/octet-stream"))
+    if ext not in media_map:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media file not found.")
+    return FileResponse(str(file_path), media_type=media_map[ext])

@@ -53,8 +53,8 @@ async def register(
             })
             if response and response.session:
                 supabase_token = response.session.access_token
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"Supabase signup skipped: {exc}")
 
     user = AuthService.register_user(db, data, ip_address=ip)
     access_token = supabase_token or create_access_token(user.id)
@@ -98,9 +98,18 @@ async def login(
                 "password": data.password
             })
             if response and response.session:
-                user_email = response.user.email
+                user_email = response.user.email.lower().strip()
                 local_user = db.query(User).filter(User.email == user_email).first()
-                if not local_user:
+                if local_user:
+                    if (
+                        local_user.password_hash != "SUPABASE_AUTH_USER"
+                        and not settings.ALLOW_SUPABASE_EMAIL_LINKING
+                    ):
+                        raise HTTPException(
+                            status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="Invalid email or password."
+                        )
+                else:
                     metadata = response.user.user_metadata or {}
                     local_user = User(
                         email=user_email,
@@ -126,8 +135,8 @@ async def login(
                 }
         except HTTPException:
             raise
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"Supabase login error: {exc}")
 
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -157,5 +166,5 @@ def update_profile(
 @router.post("/logout")
 def logout():
     return {
-        "message": "Logout successful."
+        "message": "Logout successful. Discard the bearer token on the client."
     }

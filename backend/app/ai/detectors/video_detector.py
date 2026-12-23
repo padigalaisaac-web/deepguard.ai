@@ -46,19 +46,23 @@ class VideoDeepfakeDetector(BaseDetector):
             except Exception as exc:
                 print(f"Frame AI detection error: {exc}")
 
-        if frame_ai_scores:
-            frame_ai_probability = float(np.median(frame_ai_scores))
-            peak_ai_probability = float(max(frame_ai_scores))
-        else:
-            frame_ai_probability = 0.0
-            peak_ai_probability = 0.0
+        if not frame_ai_scores:
+            raise RuntimeError(
+                "Video frame AI inference failed for all sampled frames."
+            )
 
-        # 2. Extract Temporal Features
+        frame_ai_probability = float(np.median(frame_ai_scores))
+        peak_ai_probability = float(max(frame_ai_scores))
+
+        # 2. Extract Temporal Features (grayscale MSE inter-frame delta statistics)
         temporal_metrics = VideoFeatureExtractor.analyze_temporal_consistency(frames, timestamps)
-        
-                # 3. File integrity hash
+
+        # 3. Streaming file integrity hash
+        sha256 = hashlib.sha256()
         with open(file_path, "rb") as f:
-            file_hash = hashlib.sha256(f.read()).hexdigest()
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                sha256.update(chunk)
+        file_hash = sha256.hexdigest()
 
         jitter_factor = min(
             1.0,
@@ -76,14 +80,12 @@ class VideoDeepfakeDetector(BaseDetector):
             )
         )
 
-        # Temporal forensic score
         temporal_score = (
             0.60 * (jitter_factor * 100.0) +
             0.40 * (delta_factor * 100.0)
         )
 
-        # Final AI video score
-        # 75% AI model + 25% temporal analysis
+        # Final video score: 75% median frame ONNX probability + 25% pixel-delta temporal score
         composite_score = (
             0.75 * frame_ai_probability +
             0.25 * temporal_score
@@ -95,40 +97,41 @@ class VideoDeepfakeDetector(BaseDetector):
         )
 
         indicators: List[IndicatorResult] = []
-        
+
         if composite_score >= 60.0:
             result = "LIKELY_DEEPFAKE"
             risk_level = "HIGH" if composite_score >= 80.0 else "MEDIUM"
             confidence = round(composite_score, 1)
             authenticity_score = round(100.0 - confidence, 1)
             explanation_summary = (
-                f"Spatiotemporal analysis identified {len(frames)} analyzed keyframes with recurring inter-frame "
-                "jitter, facial boundary warping, and unnatural optical flow inconsistencies."
+                f"Analyzed {len(frame_ai_scores)} sampled keyframes using the ONNX image classifier "
+                f"(median AI probability {frame_ai_probability:.1f}%, peak {peak_ai_probability:.1f}%) "
+                "combined with inter-frame pixel-delta variance."
             )
-            
+
             indicators.append(IndicatorResult(
-                name="Temporal Boundary Flickering",
-                category="temporal",
+                name="Per-Frame ONNX AI Score",
+                category="ai_detection",
                 severity="HIGH",
-                confidence=round(min(97.5, confidence + 2.0), 1),
-                description="High frame-to-frame delta variance detected across adjacent video keyframes.",
-                metric_value=f"Jitter Var: {temporal_metrics['temporal_jitter_variance']}"
+                confidence=round(frame_ai_probability, 1),
+                description="Median AI-generation probability across sampled video keyframes.",
+                metric_value=f"Median: {frame_ai_probability:.1f}% | Peak: {peak_ai_probability:.1f}%"
             ))
             indicators.append(IndicatorResult(
-                name="Facial Landmark Drift & Morphing",
-                category="facial",
+                name="Inter-Frame Pixel Delta Variance",
+                category="temporal",
                 severity="HIGH" if composite_score >= 75.0 else "MEDIUM",
-                confidence=round(min(94.0, confidence - 3.5), 1),
-                description="Synthetically generated facial features exhibit subtle morphing between sampled timestamps.",
-                metric_value=f"Peak Anomaly at {temporal_metrics['max_delta_timestamp']}s"
+                confidence=round(temporal_score, 1),
+                description="Grayscale MSE variance across consecutive sampled keyframes (may reflect scene cuts, motion, or flickering).",
+                metric_value=f"MSE Var: {temporal_metrics['temporal_jitter_variance']}"
             ))
             indicators.append(IndicatorResult(
-                name="Optical Flow Velocity Discontinuity",
+                name="Average Inter-Frame Pixel Delta",
                 category="motion",
                 severity="MEDIUM",
-                confidence=round(min(91.0, confidence - 6.0), 1),
-                description="Movement trajectories deviate from natural biomechanical kinetics.",
-                metric_value=f"Avg Delta: {temporal_metrics['avg_temporal_delta']}"
+                confidence=round(temporal_score, 1),
+                description="Mean frame-to-frame grayscale MSE across sampled frames.",
+                metric_value=f"Avg MSE: {temporal_metrics['avg_temporal_delta']} (Peak at {temporal_metrics['max_delta_timestamp']}s)"
             ))
         elif composite_score >= 38.0:
             result = "SUSPICIOUS"
@@ -136,16 +139,16 @@ class VideoDeepfakeDetector(BaseDetector):
             confidence = round(composite_score, 1)
             authenticity_score = round(100.0 - confidence, 1)
             explanation_summary = (
-                "Mild temporal fluctuations and compression irregularities were identified across frames, "
-                "which may be attributed to variable frame-rate encoding or synthetic manipulation."
+                "Moderate ONNX frame scores and/or inter-frame pixel deltas were observed. "
+                "This may stem from variable encoding, fast motion, or synthetic manipulation."
             )
             indicators.append(IndicatorResult(
-                name="Variable Inter-frame Compression Artifacts",
+                name="Moderate Per-Frame & Delta Signals",
                 category="compression",
                 severity="MEDIUM",
                 confidence=round(confidence, 1),
-                description="Irregular macroblock compression distribution across keyframes.",
-                metric_value=f"Avg MSE: {temporal_metrics['avg_temporal_delta']}"
+                description="Borderline combination of frame AI probabilities and inter-frame MSE.",
+                metric_value=f"Median AI: {frame_ai_probability:.1f}% | Avg MSE: {temporal_metrics['avg_temporal_delta']}"
             ))
         else:
             result = "AUTHENTIC"
@@ -153,24 +156,24 @@ class VideoDeepfakeDetector(BaseDetector):
             authenticity_score = round(100.0 - composite_score, 1)
             confidence = authenticity_score
             explanation_summary = (
-                "Temporal optical flow, facial landmark stability, and inter-frame coherence are consistent "
-                "with an authentic, non-synthesized video recording."
+                f"Low per-frame ONNX AI probabilities (median {frame_ai_probability:.1f}%) and stable "
+                "inter-frame luminance deltas across sampled keyframes."
             )
             indicators.append(IndicatorResult(
-                name="Smooth Spatiotemporal Continuity",
-                category="temporal",
+                name="Low Per-Frame AI Probability",
+                category="ai_detection",
                 severity="LOW",
-                confidence=round(confidence, 1),
-                description="Consistent natural optical flow and coherent facial contours throughout playback.",
-                metric_value=f"Jitter Var: {temporal_metrics['temporal_jitter_variance']}"
+                confidence=round(100.0 - frame_ai_probability, 1),
+                description="Sampled keyframes scored predominantly in the authentic/real class.",
+                metric_value=f"Median AI: {frame_ai_probability:.1f}%"
             ))
             indicators.append(IndicatorResult(
-                name="Natural Photometric Stability",
-                category="lighting",
+                name="Consistent Inter-Frame Pixel Deltas",
+                category="temporal",
                 severity="LOW",
-                confidence=round(confidence - 5.0, 1),
-                description="Homogeneous illumination dynamics across sampled video segments.",
-                metric_value="Optimal"
+                confidence=round(max(0.0, 100.0 - temporal_score), 1),
+                description="Low grayscale MSE variance across sampled keyframes.",
+                metric_value=f"MSE Var: {temporal_metrics['temporal_jitter_variance']}"
             ))
             
         # 4. Generate Frame Anomaly Timeline

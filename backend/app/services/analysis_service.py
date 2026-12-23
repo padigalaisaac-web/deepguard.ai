@@ -28,8 +28,10 @@ class AnalysisService:
             return header.startswith(b"\x89PNG\r\n\x1a\n")
         elif ext == ".webp":
             return header.startswith(b"RIFF") and len(header) >= 12 and header[8:12] == b"WEBP"
-        elif ext in [".mp4", ".mov", ".m4v"]:
+        elif ext == ".mp4" or ext == ".mov":
             return len(header) >= 8 and (b"ftyp" in header[:32] or b"moov" in header[:32])
+        elif ext == ".m4a":
+            return len(header) >= 12 and b"ftyp" in header[4:12]
         elif ext == ".avi":
             return header.startswith(b"RIFF") and len(header) >= 12 and header[8:12] == b"AVI "
         elif ext == ".webm":
@@ -40,21 +42,21 @@ class AnalysisService:
             return header.startswith(b"RIFF") and len(header) >= 12 and header[8:12] == b"WAVE"
         elif ext == ".flac":
             return header.startswith(b"fLaC")
-        return True
+        return False
 
     @staticmethod
     def determine_media_type(filename: str, content_type: Optional[str] = None) -> MediaType:
         ext = Path(filename).suffix.lower()
-        if ext in settings.ALLOWED_IMAGE_EXTENSIONS or (content_type and "image" in content_type):
+        if ext in settings.ALLOWED_IMAGE_EXTENSIONS:
             return MediaType.IMAGE
-        elif ext in settings.ALLOWED_VIDEO_EXTENSIONS or (content_type and "video" in content_type):
+        elif ext in settings.ALLOWED_VIDEO_EXTENSIONS:
             return MediaType.VIDEO
-        elif ext in settings.ALLOWED_AUDIO_EXTENSIONS or (content_type and "audio" in content_type):
+        elif ext in settings.ALLOWED_AUDIO_EXTENSIONS:
             return MediaType.AUDIO
         else:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="This file type is not supported. Please upload JPG, PNG, WEBP, MP4, MOV, WAV, MP3 or another supported format."
+                detail="This file type is not supported. Please upload JPG, PNG, WEBP, MP4, MOV, AVI, WEBM, WAV, MP3, M4A, or FLAC."
             )
 
     @staticmethod
@@ -111,7 +113,7 @@ class AnalysisService:
             id=unique_id,
             user_id=user.id,
             filename=safe_filename,
-            original_filename=file.filename or "media_upload",
+            original_filename=clean_original_filename,
             media_type=media_type,
             file_size=total_size,
             file_hash=file_hash,
@@ -126,7 +128,7 @@ class AnalysisService:
             user_id=user.id,
             action="UPLOAD_MEDIA",
             analysis_id=analysis.id,
-            details=f"Uploaded {file.filename} ({media_type.value}, {total_size} bytes)",
+            details=f"Uploaded {clean_original_filename} ({media_type.value}, {total_size} bytes)",
             ip_address=ip_address
         )
         db.add(audit)
@@ -209,12 +211,13 @@ class AnalysisService:
             
             return analysis
         except Exception as e:
+            print(f"Analysis execution failed for {analysis_id}: {e}")
             db.rollback()
             analysis.status = AnalysisStatus.FAILED
             db.commit()
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"We could not complete the analysis. Please try again. ({str(e)})"
+                detail="We could not complete the analysis. Please try again."
             )
 
     @staticmethod
@@ -265,8 +268,19 @@ class AnalysisService:
             
         total = query.count()
         
-        # Sorting
-        order_col = getattr(Analysis, sort_by, Analysis.created_at)
+        # Sorting (explicit allowlist)
+        allowed_sort_cols = {
+            "created_at": Analysis.created_at,
+            "completed_at": Analysis.completed_at,
+            "original_filename": Analysis.original_filename,
+            "file_size": Analysis.file_size,
+            "confidence": Analysis.confidence,
+            "authenticity_score": Analysis.authenticity_score,
+            "result": Analysis.result,
+            "risk_level": Analysis.risk_level,
+            "media_type": Analysis.media_type,
+        }
+        order_col = allowed_sort_cols.get(sort_by, Analysis.created_at)
         if sort_order.lower() == "asc":
             query = query.order_by(asc(order_col))
         else:
@@ -288,12 +302,23 @@ class AnalysisService:
                 pass
                 
         # Remove report if exists
-        report_path = settings.REPORTS_DIR / f"DeepGuard_Forensic_Report_{analysis.id[:8]}.pdf"
+        report_path = settings.REPORTS_DIR / f"DeepGuard_Forensic_Report_{analysis.id}.pdf"
         if report_path.exists():
             try:
                 report_path.unlink()
             except Exception:
                 pass
+
+        # Remove heatmap image if exists
+        if analysis.heatmap_path:
+            heatmap_name = Path(analysis.heatmap_path).name
+            heatmap_base = settings.HEATMAPS_DIR.resolve()
+            heatmap_file = (heatmap_base / heatmap_name).resolve()
+            if heatmap_file.is_relative_to(heatmap_base) and heatmap_file.is_file():
+                try:
+                    heatmap_file.unlink()
+                except Exception:
+                    pass
                 
         audit = AuditLog(
             user_id=user.id,

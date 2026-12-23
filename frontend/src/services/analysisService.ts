@@ -23,11 +23,6 @@ export const analysisService = {
       formData
     );
 
-    console.log(
-      'COMPLETE UPLOAD API RESPONSE:',
-      response
-    );
-
     /*
       Support common backend response formats:
       {
@@ -191,12 +186,20 @@ export const analysisService = {
     );
   },
 
+  // Fetch protected media or heatmap blob with auth header
+  fetchProtectedAssetUrl: async (
+    endpoint: string
+  ): Promise<string> => {
+    const blob = await api.getBlob(endpoint);
+    return window.URL.createObjectURL(blob);
+  },
+
   // Download PDF report
   downloadReport: async (
     analysisId: string,
     filename: string
   ): Promise<void> => {
-    const blob = await api.get<Blob>(
+    const blob = await api.getBlob(
       `/analysis/${analysisId}/report`
     );
 

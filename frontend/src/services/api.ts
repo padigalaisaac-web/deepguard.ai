@@ -22,10 +22,10 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(
+async function buildUrlAndHeaders(
   endpoint: string,
   options: RequestInit = {}
-): Promise<T> {
+): Promise<{ url: string; headers: Headers }> {
   const { data: sessionData } =
     await supabase.auth.getSession();
 
@@ -44,9 +44,6 @@ async function request<T>(
   }
 
   const url = `${API_BASE_URL}${cleanEndpoint}`;
-
-  console.log('API Request:', url);
-
   const headers = new Headers(options.headers);
 
   if (session?.access_token) {
@@ -56,9 +53,18 @@ async function request<T>(
     );
   }
 
-  if (!(options.body instanceof FormData)) {
+  if (options.body !== undefined && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
+
+  return { url, headers };
+}
+
+async function request<T>(
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const { url, headers } = await buildUrlAndHeaders(endpoint, options);
 
   const response = await fetch(url, {
     ...options,
@@ -94,11 +100,32 @@ async function request<T>(
   return result as T;
 }
 
+async function requestBlob(endpoint: string): Promise<Blob> {
+  const { url, headers } = await buildUrlAndHeaders(endpoint, { method: 'GET' });
+  const response = await fetch(url, { method: 'GET', headers });
+
+  if (!response.ok) {
+    let errorMessage = `Request failed with status ${response.status}`;
+    const contentType = response.headers.get('content-type');
+    if (contentType?.includes('application/json')) {
+      const data = await response.json();
+      if (data && typeof data === 'object' && 'detail' in data) {
+        errorMessage = String((data as { detail: unknown }).detail);
+      }
+    }
+    throw new ApiError(errorMessage, response.status);
+  }
+
+  return response.blob();
+}
+
 export const api = {
   get: <T>(endpoint: string) =>
     request<T>(endpoint, {
       method: 'GET',
     }),
+
+  getBlob: (endpoint: string) => requestBlob(endpoint),
 
   post: <T>(endpoint: string, body?: unknown) =>
     request<T>(endpoint, {

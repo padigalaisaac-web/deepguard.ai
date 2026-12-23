@@ -11,13 +11,15 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: DEMO_MODE
+        value: "false"
+      - key: TRUST_PROXY_HEADERS
         value: "true"
       - key: CORS_ORIGINS
-        value: '["*"]'
+        value: '["https://deepguard-ai-isaac.onrender.com"]'
       - key: SUPABASE_URL
-        value: "https://qswmlpkwkmombazplgcx.supabase.co"
+        sync: false
       - key: SUPABASE_ANON_KEY
-        value: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFzd21scGt3a21vbWJhenBsZ2N4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkxOTU0MTEsImV4cCI6MjEwNDc3MTQxMX0.t6EPxvSnrOrCxl6ADJ8N0GntMtoIjyG29StTSl-sXbI"
+        sync: false
 
   # Frontend React Static Site
   - type: web
@@ -33,6 +35,6 @@ services:
       - key: VITE_API_URL
         value: "https://deepguard-backend-0x0q.onrender.com"
       - key: VITE_SUPABASE_URL
-        value: "https://qswmlpkwkmombazplgcx.supabase.co"
+        sync: false
       - key: VITE_SUPABASE_ANON_KEY
-        value: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFzd21scGt3a21vbWJhenBsZ2N4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkxOTU0MTEsImV4cCI6MjEwNDc3MTQxMX0.t6EPxvSnrOrCxl6ADJ8N0GntMtoIjyG29StTSl-sXbI"
+        sync: false

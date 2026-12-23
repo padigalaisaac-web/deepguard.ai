@@ -2,7 +2,6 @@ import { supabase } from '../lib/supabase';
 
 export type ProfileUpdates = {
   name?: string;
-  role?: string;
   password?: string;
 };
 
@@ -92,10 +91,6 @@ export const authService = {
 
     if (updates.name !== undefined) {
       userMetadata.name = updates.name;
-    }
-
-    if (updates.role !== undefined) {
-      userMetadata.role = updates.role;
     }
 
     const updateData: {

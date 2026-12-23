@@ -11,6 +11,7 @@ from app.models.analysis import Analysis, MediaType, AnalysisStatus, DetectionRe
 from app.models.indicator import Indicator
 from app.models.analysis_frame import AnalysisFrame
 from app.core.config import settings
+from app.core.security import get_password_hash
 
 def create_dummy_sample_images():
     """Generates test images in uploads for initial seed records"""
@@ -42,9 +43,30 @@ def seed_sample_analyses():
     db = SessionLocal()
     try:
         user = db.query(User).filter(User.email == "user@deepguard.ai").first()
-        admin = db.query(User).filter(User.email == "admin@deepguard.ai").first()
         if not user:
-            return
+            user = User(
+                name="Dr. Alex Vance",
+                email="user@deepguard.ai",
+                password_hash=get_password_hash("User@123456"),
+                role=UserRole.USER,
+                is_active=True,
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+
+        admin = db.query(User).filter(User.email == "admin@deepguard.ai").first()
+        if not admin:
+            admin = User(
+                name="DeepGuard Administrator",
+                email="admin@deepguard.ai",
+                password_hash=get_password_hash("Admin@123456"),
+                role=UserRole.ADMIN,
+                is_active=True,
+            )
+            db.add(admin)
+            db.commit()
+            db.refresh(admin)
             
         create_dummy_sample_images()
         

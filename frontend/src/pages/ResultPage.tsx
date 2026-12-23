@@ -35,6 +35,8 @@ export const ResultPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
+  const [mediaBlobUrl, setMediaBlobUrl] = useState<string>('');
+  const [heatmapBlobUrl, setHeatmapBlobUrl] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     const fetchAnalysis = async () => {
@@ -52,6 +54,51 @@ export const ResultPage: React.FC = () => {
 
     fetchAnalysis();
   }, [id]);
+
+  useEffect(() => {
+    if (!analysis) return;
+    let active = true;
+    let createdMediaUrl: string | null = null;
+    let createdHeatmapUrl: string | null = null;
+
+    analysisService
+      .fetchProtectedAssetUrl(`/analysis/media/${encodeURIComponent(analysis.filename)}`)
+      .then((url) => {
+        if (active) {
+          createdMediaUrl = url;
+          setMediaBlobUrl(url);
+        } else {
+          window.URL.revokeObjectURL(url);
+        }
+      })
+      .catch(() => {
+        if (active) setMediaBlobUrl('');
+      });
+
+    if (analysis.heatmap_url && !analysis.heatmap_url.startsWith('http')) {
+      analysisService
+        .fetchProtectedAssetUrl(analysis.heatmap_url)
+        .then((url) => {
+          if (active) {
+            createdHeatmapUrl = url;
+            setHeatmapBlobUrl(url);
+          } else {
+            window.URL.revokeObjectURL(url);
+          }
+        })
+        .catch(() => {
+          if (active) setHeatmapBlobUrl(undefined);
+        });
+    } else {
+      setHeatmapBlobUrl(analysis.heatmap_url || undefined);
+    }
+
+    return () => {
+      active = false;
+      if (createdMediaUrl) window.URL.revokeObjectURL(createdMediaUrl);
+      if (createdHeatmapUrl) window.URL.revokeObjectURL(createdHeatmapUrl);
+    };
+  }, [analysis]);
 
   const handleDownloadPDF = async () => {
     if (!analysis) return;
@@ -104,9 +151,8 @@ export const ResultPage: React.FC = () => {
     );
   }
 
-  const apiBase = import.meta.env.VITE_API_URL || '';
-  const mediaPreviewUrl = `${apiBase}/api/analysis/media/${analysis.filename}`;
-  const heatmapFullUrl = analysis.heatmap_url ? (analysis.heatmap_url.startsWith('http') ? analysis.heatmap_url : `${apiBase}${analysis.heatmap_url}`) : undefined;
+  const mediaPreviewUrl = mediaBlobUrl;
+  const heatmapFullUrl = heatmapBlobUrl;
   const isAIGenerated = analysis.result === 'LIKELY_DEEPFAKE';
   const isAuthentic = analysis.result === 'AUTHENTIC';
   const isSuspicious = analysis.result === 'SUSPICIOUS';

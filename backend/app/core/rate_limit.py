@@ -5,6 +5,8 @@ from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
+from app.core.config import settings
+
 
 class SlidingWindowRateLimiter:
     def __init__(self):
@@ -12,7 +14,7 @@ class SlidingWindowRateLimiter:
         self._auth_requests: Dict[str, List[float]] = defaultdict(list)
         self._analysis_requests: Dict[str, List[float]] = defaultdict(list)
         self._general_requests: Dict[str, List[float]] = defaultdict(list)
-        self._last_cleanup = time.time()
+        self._last_cleanup = time.monotonic()
 
     def _cleanup(self, now: float):
         if now - self._last_cleanup < 60:
@@ -29,36 +31,32 @@ class SlidingWindowRateLimiter:
         """
         Returns (is_allowed, limit, remaining)
         """
-        now = time.time()
+        now = time.monotonic()
         self._cleanup(now)
         cutoff = now - 60
 
         # Determine limit based on endpoint category
         if "/api/auth" in path:
             limit = 40  # 40 requests per minute for auth
-            bucket = self._auth_requests[ip]
+            req_map = self._auth_requests
         elif "/api/analysis/upload" in path or "/run" in path:
             limit = 60  # 60 uploads/analyses per minute
-            bucket = self._analysis_requests[ip]
+            req_map = self._analysis_requests
         elif path.startswith("/api"):
             limit = 300  # 300 general API requests per minute
-            bucket = self._general_requests[ip]
+            req_map = self._general_requests
         else:
             return True, 1000, 1000  # Unlimited for static/docs
 
         # Clean timestamps older than 60 seconds
-        bucket = [ts for ts in bucket if ts > cutoff]
+        bucket = [ts for ts in req_map.get(ip, []) if ts > cutoff]
 
         if len(bucket) >= limit:
+            req_map[ip] = bucket
             return False, limit, 0
 
         bucket.append(now)
-        if "/api/auth" in path:
-            self._auth_requests[ip] = bucket
-        elif "/api/analysis/upload" in path or "/run" in path:
-            self._analysis_requests[ip] = bucket
-        else:
-            self._general_requests[ip] = bucket
+        req_map[ip] = bucket
 
         remaining = max(0, limit - len(bucket))
         return True, limit, remaining
@@ -69,8 +67,8 @@ rate_limiter = SlidingWindowRateLimiter()
 
 class SecurityAndRateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        # 1. Resolve client IP
-        forwarded = request.headers.get("X-Forwarded-For")
+        # 1. Resolve client IP (trust X-Forwarded-For only behind a configured proxy)
+        forwarded = request.headers.get("X-Forwarded-For") if settings.TRUST_PROXY_HEADERS else None
         if forwarded:
             client_ip = forwarded.split(",")[0].strip()
         elif request.client:
@@ -98,10 +96,10 @@ class SecurityAndRateLimitMiddleware(BaseHTTPMiddleware):
         # 3. Process request
         response: Response = await call_next(request)
 
-        # 4. Inject Enterprise Security Headers
+        # 4. Inject Security Headers
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
-        response.headers["X-XSS-Protection"] = "1; mode=block"
+        response.headers["X-XSS-Protection"] = "0"
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
