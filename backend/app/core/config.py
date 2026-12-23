@@ -1,3 +1,4 @@
+import json
 import os
 import secrets
 from pathlib import Path
@@ -89,12 +90,25 @@ class Settings(BaseSettings):
         "http://localhost:3000",
         "http://127.0.0.1:3000",
     ]
-    CORS_ORIGINS: Optional[List[str]] = None
+    CORS_ORIGINS: Optional[str] = None
 
     @property
     def effective_cors_origins(self) -> List[str]:
-        origins = self.CORS_ORIGINS if self.CORS_ORIGINS else self.BACKEND_CORS_ORIGINS
-        return [o for o in origins if o != "*"]
+        if not self.CORS_ORIGINS:
+            return [o for o in self.BACKEND_CORS_ORIGINS if o != "*"]
+        raw = self.CORS_ORIGINS.strip()
+        if not raw:
+            return [o for o in self.BACKEND_CORS_ORIGINS if o != "*"]
+        parsed: List[str] = []
+        try:
+            data = json.loads(raw)
+            if isinstance(data, list):
+                parsed = [str(item).strip() for item in data if str(item).strip() and str(item).strip() != "*"]
+            elif isinstance(data, str) and data.strip() and data.strip() != "*":
+                parsed = [data.strip()]
+        except Exception:
+            parsed = [part.strip() for part in raw.split(",") if part.strip() and part.strip() != "*"]
+        return parsed if parsed else [o for o in self.BACKEND_CORS_ORIGINS if o != "*"]
 
 
 settings = Settings()
